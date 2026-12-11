@@ -1,0 +1,15 @@
+[package]
+name = "tetgen-rs"
+version = "0.1.0"
+edition = "2024"
+authors = ["Snoep <maxim@snoep.io>"]
+repository = "https://github.com/maximsnoep/tetgen-rs"
+license = "AGPL-3.0-or-later"
+readme = "README.md"
+keywords = ["tetgen", "tetrahedralization", "delaunay", "mesh", "geometry"]
+categories = ["mathematics", "science", "graphics"]
+description = "An unofficial Rust port of TetGen 1.6.1 (Hang Si, WIAS): constrained Delaunay tetrahedralization of closed triangle surfaces"
+
+[profile.release]
+# (Line tables, for profiling.)
+debug = 1
