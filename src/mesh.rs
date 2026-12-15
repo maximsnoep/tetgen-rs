@@ -1352,6 +1352,11 @@ pub struct TetgenMesh {
     /// created: `None`).
     pub skipped_segment_list: Option<Vec<BadFace>>,
     pub skipped_facet_list: Option<Vec<BadFace>>,
+    /// Not in TetGen: set when `add_steinerpt_to_recover_edge()` could not split a missing segment.
+    pub segment_split_failed: bool,
+    /// Not in TetGen: where TetGen 1.6.1 cannot split a missing segment, split it at its midpoint, as TetGen 1.5.1
+    /// does (see `run_tetgen()` in lib.rs).
+    pub midpoint_splits: bool,
 
     pub recenttet: TriFace,
     pub recentsh: Face,
@@ -1537,6 +1542,8 @@ impl TetgenMesh {
             ridge_vertex_facet_list: Vec::new(),
             skipped_segment_list: None,
             skipped_facet_list: None,
+            segment_split_failed: false,
+            midpoint_splits: false,
             recenttet: TriFace::default(),
             recentsh: Face::default(),
             cave_oldtet_list: Vec::new(),

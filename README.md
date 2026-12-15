@@ -47,6 +47,7 @@ the switch out.
 | `no_merge` | `-M` | `true` | `false`: merge adjacent coplanar triangles, meeting at an angle above `facet_separate_angle` (`-p#`, 179.9) (only with `preserve_surface: false`) |
 | `verbose` | `-V` | 0 | TetGen's messages on stderr, one level per `V` |
 | `shuffle` | | `Shuffle::Glibc` | the mesh of TetGen's Linux build (`Shuffle::Glibc`) or Windows build (`Shuffle::Msvc`) |
+| `midpoint_fallback` | | `false` | `true`: where TetGen 1.6.1 fails to split a missing input edge, mesh again as TetGen 1.5.1 does (see below) |
 
 Not ported: `-r`, `-m`, `-i`, `-R`, `-D`, `-c`, `-w` and the output switches.
 
@@ -55,6 +56,11 @@ Not ported: `-r`, `-m`, `-i`, `-R`, `-D`, `-c`, `-w` and the output switches.
 The original TetGen's output is platform-dependent: it shuffles the points with the C library's `rand()`, which differs
 between Linux and Windows. tetgen-rs implements both, so it gives the same mesh on every platform: by default that of
 TetGen's Linux build, or with `shuffle: Shuffle::Msvc` that of its Windows build.
+
+TetGen 1.6.1 can fail with an internal error where it cannot split a missing input edge during boundary recovery, for
+example on an input edge in a flat, cocircular quad on the convex hull. tetgen-rs fails there too, unless
+`midpoint_fallback` is set: then it meshes again, splitting such edges at their midpoints as TetGen 1.5.1 does. Its
+output then differs from TetGen 1.6.1's only where TetGen 1.6.1 fails.
 
 ## License
 

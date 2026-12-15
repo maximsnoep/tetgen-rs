@@ -2280,7 +2280,47 @@ impl TetgenMesh {
             }
         } // if ((u > 0) && (u < 1))
 
+        // Not in TetGen 1.6.1: see `midpoint_splits`.
+        if *idir != SELF_INTERSECT {
+            self.segment_split_failed = true;
+            if self.midpoint_splits && self.split_segment_at_midpoint(startpt, endpt, misseg) {
+                return true;
+            }
+        }
+
         false // Failed to reocver this segment.
+    }
+
+    /// Not in TetGen 1.6.1: TetGen 1.5.1's `addsteiner4recoversegment()` splits a missing segment at its midpoint,
+    /// with point location (and no check that the point removes a crossing face or edge). 1.6.1 instead inserts the
+    /// segment's crossing point with the first face or edge it crosses, and rejects it if that face or edge survives,
+    /// or (rounded) the point lies outside the convex hull: on a missing segment of a flat, cocircular quad on the
+    /// hull, it fails there, leaves the segment missing and aborts later. The insertion as in 1.6.1's own splits.
+    fn split_segment_at_midpoint(&mut self, startpt: Point, endpt: Point, misseg: &mut Face) -> bool {
+        let steinerpt = self.makepoint(FREESEGVERTEX);
+        let (a, b) = (self.pt(startpt), self.pt(endpt));
+        *self.pt_mut(steinerpt) = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]), 0.5 * (a[2] + b[2])];
+        // for create_a_shorter_edge().
+        self.setpoint2sh(steinerpt, sencode(*misseg));
+
+        let mut searchtet = self.point2tetorg(startpt);
+        let mut splitsh = self.spivot(*misseg);
+        let mut ivf = InsertVertexFlags { iloc: OUTSIDE, bowywat: 1, lawson: 2, sloc: ONEDGE, sbowywat: 1, validflag: 1, respectbdflag: 1, assignmeshsize: self.b.metric, ..InsertVertexFlags::default() };
+        if self.insertpoint(steinerpt, &mut searchtet, Some(&mut splitsh), Some(misseg), &mut ivf) == 0 {
+            self.pointdealloc(steinerpt);
+            return false;
+        }
+        if self.flipstack != 0 {
+            let mut fc = FlipConstraints::default();
+            self.recoverdelaunay(&mut fc);
+        }
+        // Save this Steiner point (for removal).
+        self.pl[SUBVERTSTACK].push(steinerpt);
+        self.st_segref_count += 1;
+        if self.steinerleft > 0 {
+            self.steinerleft -= 1;
+        }
+        true
     }
 
     /// tetgen.cxx:20729 (1.6.1)

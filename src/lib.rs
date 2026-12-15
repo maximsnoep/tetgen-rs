@@ -176,6 +176,11 @@ pub struct Options {
     /// TetGen itself gives different meshes on Linux and on Windows). The port gives
     /// the same mesh on every platform: that of TetGen built with glibc (the default) or with the Microsoft CRT.
     pub shuffle: Shuffle,
+    /// Not in TetGen (default `false`: exactly TetGen 1.6.1). Where TetGen 1.6.1 cannot split a missing segment
+    /// during boundary recovery and then aborts with [`Error::Tetgen(2)`](Error::Tetgen), mesh again, splitting such
+    /// segments at their midpoints as TetGen 1.5.1 does. The result equals TetGen 1.6.1's wherever 1.6.1 succeeds.
+    /// TetGen 1.6.1 can fail this way, for example, on an input edge in a flat, cocircular quad on the convex hull.
+    pub midpoint_fallback: bool,
 }
 
 /// The `rand()` of [`Options::shuffle`].
@@ -219,6 +224,7 @@ impl Default for Options {
             region_volumes: false,
             max_steiner_points: None,
             shuffle: Shuffle::Glibc,
+            midpoint_fallback: false,
         }
     }
 }
@@ -514,6 +520,27 @@ fn run_mesh(m: &mut TetgenMesh, f: impl FnOnce(&mut TetgenMesh) + Send) -> Resul
     }
 }
 
+/// Meshes as TetGen 1.6.1 does. With `midpoint_fallback` ([`Options::midpoint_fallback`]), where 1.6.1 cannot split
+/// a missing segment and then aborts (with an internal error), meshes again, splitting such segments at their
+/// midpoints as TetGen 1.5.1 does (`midpoint_splits`): the output equals TetGen 1.6.1's wherever 1.6.1 succeeds.
+fn run_tetgen(new: impl Fn() -> TetgenMesh, midpoint_fallback: bool) -> Result<TetgenMesh, Error> {
+    let mut m = new();
+    match run_mesh(&mut m, |m| m.run()) {
+        Err(Error::Tetgen(2)) if midpoint_fallback && m.segment_split_failed => {
+            if m.b.verbose != 0 {
+                eprintln!("TetGen 1.6.1 could not split a missing segment. Meshing again, splitting it at its midpoint (TetGen 1.5.1).");
+            }
+            drop(m);
+            let mut m = new();
+            m.midpoint_splits = true;
+            run_mesh(&mut m, |m| m.run())?;
+            Ok(m)
+        }
+        Err(e) => Err(e),
+        Ok(()) => Ok(m),
+    }
+}
+
 /// Runs `run`, with a panic turned into [`Error::Panic`].
 fn guarded(run: impl FnOnce() -> Result<TetMesh, Error>) -> Result<TetMesh, Error> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|p| Err(Error::Panic(panic_message(p.as_ref()))))
@@ -549,9 +576,7 @@ fn tetrahedralize_with(positions: &[[f64; 3]], triangles: &[[usize; 3]], options
         return Err(Error::InvalidInput("merging facets (no_merge off) needs tetrahedralize_plc".into()));
     }
     let b = behavior(options, ObjectType::Off);
-    let inp = tetgenio(positions, triangles);
-    let mut m = TetgenMesh::new(inp, b);
-    run_mesh(&mut m, |m| m.run())?;
+    let mut m = run_tetgen(|| TetgenMesh::new(tetgenio(positions, triangles), b.clone()), options.midpoint_fallback)?;
     let mesh = m.output(positions.len(), true)?;
     check(&mesh, positions, triangles, !options.strict_surface || !options.preserve_surface)?;
     Ok(mesh)
@@ -593,9 +618,7 @@ fn tetrahedralize_plc_with(plc: &Plc, options: &Options) -> Result<TetMesh, Erro
         return Err(Error::InvalidInput("an empty polygon".into()));
     }
     let b = behavior(options, if plc.stl { ObjectType::Stl } else { ObjectType::Poly });
-    let inp = TetgenIo::from_plc(plc);
-    let mut m = TetgenMesh::new(inp, b);
-    run_mesh(&mut m, |m| m.run())?;
+    let mut m = run_tetgen(|| TetgenMesh::new(TetgenIo::from_plc(plc), b.clone()), options.midpoint_fallback)?;
     let mesh = m.output(plc.points.len(), false)?;
     // The input points are the first slots of the point pool (transfernodes()); those that remain must not move.
     let first_slot = m.points.first;
